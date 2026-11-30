@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Pulse / 16 — Drum Machine</title>
+<style>
+:root{color-scheme:dark;--bg:#151719;--panel:#202326;--line:#3a3e42;--text:#f5f2eb;--muted:#a4a7a6;--acid:#d9f566}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#282b2c 0,#151719 68%);font:15px system-ui,-apple-system,sans-serif;color:var(--text);min-height:100vh}main{max-width:1100px;margin:0 auto;padding:40px 24px 35px}header{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap;margin-bottom:24px}.eyebrow{font:700 11px ui-monospace,monospace;letter-spacing:3px;color:var(--acid);margin-bottom:10px}h1{font-size:clamp(36px,6vw,66px);letter-spacing:-4px;line-height:1;margin:0}h1 span{color:var(--acid)}.sub{color:var(--muted);margin-top:12px}.status{border:1px solid var(--line);border-radius:8px;padding:10px 14px;color:var(--muted);font:12px ui-monospace,monospace;max-width:420px}.status b{color:var(--acid)}.panel{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:20px;box-shadow:0 16px 60px #0004}.toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-bottom:20px;border-bottom:1px solid var(--line)}button{font:inherit;cursor:pointer;color:var(--text);background:#303438;border:1px solid #4a4e50;border-radius:8px;padding:10px 14px;min-height:42px}button:hover{border-color:var(--acid)}button:focus-visible,input:focus-visible{outline:2px solid white;outline-offset:2px}button:disabled{opacity:.5;cursor:wait}#play{background:var(--acid);color:#16191b;border-color:var(--acid);font-weight:800;min-width:112px}#play.playing{background:#ff8d80;border-color:#ff8d80}.ctl{display:flex;align-items:center;gap:8px;margin-left:5px;font:12px ui-monospace,monospace;color:var(--muted)}.ctl output{color:var(--text);min-width:35px;font-size:14px}input[type=range]{accent-color:var(--acid);width:104px;cursor:pointer}.sequence{overflow:auto;padding-top:22px}.matrix{min-width:710px;display:grid;grid-template-columns:125px repeat(16,minmax(27px,1fr));gap:5px;align-items:center}.num{font:11px ui-monospace,monospace;color:#888;text-align:center;padding:4px 0}.num.current{color:var(--acid);font-weight:bold}.track{font-weight:750;color:var(--voice);display:flex;align-items:center;gap:9px;font-size:14px}.track small{font:11px ui-monospace,monospace;opacity:.75}.pad{padding:0;height:48px;min-height:0;border-radius:5px;border:1px solid #494c4d;background:#313638;position:relative}.pad.beat{background:#404647}.pad.on{background:var(--voice);border-color:var(--voice)}.pad.current{outline:2px solid #f9f7ef;outline-offset:-3px}.pad.on.current{outline-color:#151719}.pad:nth-child(n){touch-action:manipulation}.mixer{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:24px}.mix{border-top:2px solid var(--voice);border-radius:5px;background:#282b2e;padding:12px}.mix label{display:flex;justify-content:space-between;gap:5px;font-size:12px;color:var(--voice)}.mix input{width:100%;accent-color:var(--voice);margin:12px 0 0}.foot{display:flex;justify-content:space-between;gap:15px;align-items:center;flex-wrap:wrap;margin-top:20px;color:var(--muted);font-size:12px}.foot button{font-size:12px}.legend{font:11px ui-monospace,monospace;color:var(--muted);margin:12px 0 0}#error{color:#ffac9f;margin:12px 0 0;white-space:pre-wrap} @media(max-width:600px){main{padding:22px 12px}.panel{padding:12px}.mixer{grid-template-columns:repeat(2,1fr)}.toolbar{gap:8px}h1{letter-spacing:-2px}.pad{height:44px}.ctl{margin-left:0}}
+</style></head><body><main><header><div><div class="eyebrow">FOUR VOICES / SIXTEEN STEPS</div><h1>PULSE<span> / </span>16</h1><div class="sub">Analog-inspired percussion sequencer</div></div><div class="status" id="status"><b>PREVIEW</b> · JavaScript engine (not compiled RNBO)</div></header>
+<div class="panel"><div class="toolbar"><button id="play">▶ Play</button><button id="clear">Clear</button><button id="reset">Default</button><label class="ctl">BPM <input id="bpm" type="range" min="40" max="240" value="120"><output id="bpmVal">120</output></label><label class="ctl">MASTER <input id="master" type="range" min="0" max="100" value="75"><output id="masterVal">75%</output></label></div><div class="sequence"><div class="matrix" id="matrix" aria-label="16 step sequencer"></div></div><div class="legend">CLICK A PAD TO TOGGLE • 4 STEPS PER BEAT • 1 BAR LOOP</div><div class="mixer" id="mixer"></div><div class="foot"><span id="position">STOPPED · STEP — / 16</span><button id="engine">Load RNBO export</button></div><div id="error" role="alert"></div></div>
+<p class="sub" style="font-size:12px">No samples. All four sounds are synthesized. The RNBO engine runs the clock and synthesis once a genuine export is loaded.</p></main>
+<script>
+function makePreview(ctx,onStep){
+ const {floor,pow,exp,sin,min,abs}=Math; const samplerate=ctx.sampleRate;
+ let run = 0;
+let bpm = 120;
+let kickMask = 4369;
+let snareMask = 4112;
+let hatMask = 21845;
+let crashMask = 1;
+let kickLevel = 0.85;
+let snareLevel = 0.7;
+let hatLevel = 0.55;
+let crashLevel = 0.5;
+let master = 0.75;
+let clockPhase = 0;
+let stepIndex = 0;
+let runningBefore = 0;
+let kAge = 10;
+let sAge = 10;
+let hAge = 10;
+let cAge = 10;
+let kPhase = 0;
+let sPhase = 0;
+let lowNoise = 0;
+let white =  { next:()=>Math.random()*2-1 };
+function enabled(mask, index) {
+    let v = floor(mask / pow(2, index));
+    return v - 2 * floor(v / 2);
+}
+
+ let out1=0,out2=0,out3=-1;
+ function tick(){
+ let dt = 1 / samplerate;
+let hit = 0;
+if (run >= 0.5) {
+    if (runningBefore < 0.5) {
+        stepIndex = 0;
+        clockPhase = 0;
+        hit = 1;
+    } else {
+        clockPhase = clockPhase + bpm * 4 * dt / 60;
+        if (clockPhase >= 1) {
+            clockPhase = clockPhase - 1;
+            stepIndex = stepIndex + 1;
+            if (stepIndex >= 16) { stepIndex = 0; }
+            hit = 1;
+        }
+    }
+    if (hit == 1) {
+        if (enabled(kickMask, stepIndex) >= 1) { kAge = 0; kPhase = 0; }
+        if (enabled(snareMask, stepIndex) >= 1) { sAge = 0; sPhase = 0; }
+        if (enabled(hatMask, stepIndex) >= 1) { hAge = 0; }
+        if (enabled(crashMask, stepIndex) >= 1) { cAge = 0; }
+    }
+} else {
+    clockPhase = 0;
+    stepIndex = 0;
+    kAge = 10; sAge = 10; hAge = 10; cAge = 10;
+}
+runningBefore = run;
+
+// White noise split into bright and dark bands.
+let n = white.next();
+lowNoise = lowNoise + (1 - exp(-6.283185307 * 4800 * dt)) * (n - lowNoise);
+let bright = n - lowNoise;
+let k = 0;
+let s = 0;
+let h = 0;
+let c = 0;
+if (kAge < 0.6) {
+    let freq = 48 + 105 * exp(-kAge / 0.032);
+    kPhase = kPhase + freq * dt;
+    kPhase = kPhase - floor(kPhase);
+    k = (sin(6.283185307 * kPhase) * 0.88 + n * 0.12 * exp(-kAge / 0.009)) * exp(-kAge / 0.13) * min(1, kAge / 0.001);
+}
+if (sAge < 0.48) {
+    sPhase = sPhase + (155 + 55 * exp(-sAge / 0.025)) * dt;
+    sPhase = sPhase - floor(sPhase);
+    s = (0.74 * n * exp(-sAge / 0.085) + 0.26 * sin(6.283185307 * sPhase) * exp(-sAge / 0.045)) * min(1, sAge / 0.001);
+}
+if (hAge < 0.18) {
+    let metal = sin(6.283185307 * 7310 * hAge) * sin(6.283185307 * 4310 * hAge);
+    h = (0.83 * bright + 0.17 * metal) * exp(-hAge / 0.038) * min(1, hAge / 0.001);
+}
+if (cAge < 2.6) {
+    let metal2 = sin(6.283185307 * 3721 * cAge) * sin(6.283185307 * 5923 * cAge);
+    c = (0.72 * bright + 0.18 * n + 0.10 * metal2) * (0.65 * exp(-cAge / 0.66) + 0.35 * exp(-cAge / 0.09)) * min(1, cAge / 0.004);
+}
+kAge = min(10, kAge + dt); sAge = min(10, sAge + dt);
+hAge = min(10, hAge + dt); cAge = min(10, cAge + dt);
+let mix = master * (0.75*k*kickLevel + 0.60*s*snareLevel + 0.42*h*hatLevel + 0.48*c*crashLevel);
+out1 = mix / (1 + abs(mix));
+out2 = out1;
+out3 = -1;
+if (run >= 0.5) { out3 = stepIndex; }
+
+ return out1;
+ }
+ const node=ctx.createScriptProcessor(1024,0,2); let last=-2;
+ node.onaudioprocess=e=>{ const l=e.outputBuffer.getChannelData(0),r=e.outputBuffer.getChannelData(1); for(let i=0;i<l.length;i++){l[i]=r[i]=tick();} if(out3!==last){last=out3;onStep(out3);} };
+ const setters={run:v=>run=v,bpm:v=>bpm=v,kickMask:v=>kickMask=v,snareMask:v=>snareMask=v,hatMask:v=>hatMask=v,crashMask:v=>crashMask=v,kickLevel:v=>kickLevel=v,snareLevel:v=>snareLevel=v,hatLevel:v=>hatLevel=v,crashLevel:v=>crashLevel=v,master:v=>master=v};
+ return {node,set:(k,v)=>setters[k](v),dispose:()=>{node.disconnect();node.onaudioprocess=null;}};
+}
+
+const $=id=>document.getElementById(id);
+const tracks=[{id:'kick',label:'Bass drum',abbr:'BD',color:'#f0b363',mask:4369,level:.85},{id:'snare',label:'Snare',abbr:'SD',color:'#f08281',mask:4112,level:.7},{id:'hat',label:'Hi-hat',abbr:'HH',color:'#a6d6c7',mask:21845,level:.55},{id:'crash',label:'Crash',abbr:'CY',color:'#aab7f3',mask:1,level:.5}];
+const defaults=tracks.map(t=>t.mask); let bpm=120,master=.75,playing=false,busy=false,step=-1,ctx=null,active=null,mode='preview';
+let pads=[],numbers=[];const grid=$('matrix');grid.append(document.createElement('div'));
+for(let i=0;i<16;i++){const n=document.createElement('div');n.className='num';n.textContent=String(i+1).padStart(2,'0');grid.append(n);numbers.push(n);}
+tracks.forEach((t,r)=>{const label=document.createElement('div');label.className='track';label.style.setProperty('--voice',t.color);label.innerHTML='<small>'+t.abbr+'</small>'+t.label;grid.append(label);pads[r]=[];
+for(let i=0;i<16;i++){const b=document.createElement('button');b.className='pad'+(i%4===0?' beat':'');b.style.setProperty('--voice',t.color);b.setAttribute('aria-label',t.label+' step '+(i+1));b.onclick=()=>{t.mask^=1<<i;set(t.id+'Mask',t.mask);render();};grid.append(b);pads[r].push(b);}
+const mix=document.createElement('div');mix.className='mix';mix.style.setProperty('--voice',t.color);mix.innerHTML='<label for="'+t.id+'Level">'+t.label+'<output>'+Math.round(t.level*100)+'%</output></label><input id="'+t.id+'Level" type="range" min="0" max="100" value="'+Math.round(t.level*100)+'">';$('mixer').append(mix);mix.querySelector('input').oninput=e=>{t.level=+e.target.value/100;mix.querySelector('output').textContent=e.target.value+'%';set(t.id+'Level',t.level);};});
+function render(){tracks.forEach((t,r)=>pads[r].forEach((b,i)=>{const on=!!(t.mask&(1<<i));b.classList.toggle('on',on);b.classList.toggle('current',playing&&step===i);b.setAttribute('aria-pressed',String(on));}));numbers.forEach((n,i)=>n.classList.toggle('current',playing&&step===i));$('position').textContent=playing?'PLAYING · STEP '+(step<0?'—':String(step+1).padStart(2,'0'))+' / 16':'STOPPED · STEP — / 16';}
+function onStep(v){if(!playing)return;step=Math.round(v);render();}
+function set(k,v){if(active)active.set(k,v);}
+function sync(){set('run',0);set('bpm',bpm);set('master',master);tracks.forEach(t=>{set(t.id+'Mask',t.mask);set(t.id+'Level',t.level);});}
+function context(){if(!ctx)ctx=new (window.AudioContext||window.webkitAudioContext)();return ctx;}
+function transport(v){playing=v;set('run',v?1:0);step=-1;$('play').textContent=v?'■ Stop':'▶ Play';$('play').classList.toggle('playing',v);render();}
+$('play').onclick=async()=>{if(busy)return;try{if(playing){transport(false);return;}context();await ctx.resume();if(!active){active=makePreview(ctx,onStep);active.node.connect(ctx.destination);sync();}transport(true);$('error').textContent='';}catch(e){$('error').textContent=e.message;}};
+$('bpm').oninput=e=>{bpm=+e.target.value;$('bpmVal').textContent=bpm;set('bpm',bpm);};$('master').oninput=e=>{master=+e.target.value/100;$('masterVal').textContent=e.target.value+'%';set('master',master);};
+function patterns(values){tracks.forEach((t,i)=>{t.mask=values[i];set(t.id+'Mask',t.mask);});render();}
+$('clear').onclick=()=>patterns([0,0,0,0]);$('reset').onclick=()=>patterns(defaults);
+function loadScript(url){return new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=url;s.onload=resolve;s.onerror=()=>reject(new Error('Could not load RNBO.js from '+url));document.head.append(s);});}
+async function rnboEngine(){const response=await fetch('export/patch.export.json',{cache:'no-cache'});if(!response.ok)throw Error('Export not found. Export the Max patch to export/patch.export.json first.');const patcher=await response.json();const version=patcher.desc?.meta?.rnboversion;if(!version)throw Error('RNBO export version missing. Use a genuine RNBO Web Export JSON.');if(!window.RNBO)await loadScript('https://cdn.cycling74.com/rnbo/'+version+'/rnbo.min.js');const device=await RNBO.createDevice({context:ctx,patcher});const names=['run','bpm','master',...tracks.flatMap(t=>[t.id+'Mask',t.id+'Level'])];const params={};for(const name of names){let param=device.parametersById.get(name)||device.parameters.find(p=>p.name===name||p.id.split('/').pop()===name);if(!param){device.node.disconnect();throw Error('RNBO parameter not found: '+name+'; available: '+device.parameters.map(p=>p.id).join(', '));}params[name]=param;}
+const sub=device.messageEvent.subscribe(e=>{if(e.tag==='step'||e.tag.split('/').pop()==='step')onStep(Array.isArray(e.payload)?e.payload[0]:e.payload);});return {node:device.node,set:(k,v)=>{params[k].value=v;},dispose:()=>{sub?.unsubscribe?.();device.node.disconnect();}};}
+$('engine').onclick=async()=>{if(busy)return;busy=true;$('engine').disabled=true;$('play').disabled=true;try{if(playing)transport(false);context();await ctx.resume();let next;if(mode==='preview'){if(location.protocol==='file:')throw Error('RNBO requires a web server. Start the local server as described in README.txt. The preview works directly.');next=await rnboEngine();}else{next=makePreview(ctx,onStep);}if(active)active.dispose();active=next;active.node.connect(ctx.destination);mode=mode==='preview'?'rnbo':'preview';sync();$('status').innerHTML=mode==='rnbo'?'<b>RNBO</b> · Compiled Web Audio engine':'<b>PREVIEW</b> · JavaScript engine (not compiled RNBO)';$('engine').textContent=mode==='rnbo'?'Use JavaScript preview':'Load RNBO export';$('error').textContent='';}catch(e){$('error').textContent='RNBO not loaded: '+e.message;}finally{busy=false;$('engine').disabled=false;$('play').disabled=false;}};
+render();
+</script></body></html>
